@@ -157,7 +157,7 @@ public final class CollectionActivity extends Activity {
     private void showCover() {
         preview.setImageDrawable(null);
         preview.setVisibility(View.GONE);
-        coverButton.setText(cover.isEmpty() ? "Choose cover" : "Change cover");
+        coverButton.setText(cover.isEmpty() ? "Choose cover" : "Relink cover");
         if (cover.isEmpty()) return;
         Uri uri = Uri.parse(cover);
         Bitmap bitmap = GalleryAccess.preview(getContentResolver(), uri);
