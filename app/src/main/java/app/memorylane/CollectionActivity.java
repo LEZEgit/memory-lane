@@ -3,7 +3,7 @@ package app.memorylane;
 import android.app.Activity;
 import android.content.Intent;
 import android.database.Cursor;
-import android.graphics.BitmapFactory;
+import android.graphics.Bitmap;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -134,9 +134,7 @@ public final class CollectionActivity extends Activity {
         preview.setContentDescription("Item cover");
         page.addView(preview);
         coverButton = button(page, "Choose cover", () -> {
-            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
-                    .addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(pick, 1);
+            startActivityForResult(GalleryAccess.chooseOne(), 1);
         });
         showCover();
         story = field(page, "Story (optional)", text);
@@ -162,24 +160,17 @@ public final class CollectionActivity extends Activity {
         coverButton.setText(cover.isEmpty() ? "Choose cover" : "Change cover");
         if (cover.isEmpty()) return;
         Uri uri = Uri.parse(cover);
-        BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inJustDecodeBounds = true;
-        try {
-            try (InputStream stream = getContentResolver().openInputStream(uri)) {
-                BitmapFactory.decodeStream(stream, null, opts);
-            }
-            opts.inSampleSize = 1;
-            while (Math.max(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1024) opts.inSampleSize *= 2;
-            opts.inJustDecodeBounds = false;
-            try (InputStream stream = getContentResolver().openInputStream(uri)) {
-                android.graphics.Bitmap bitmap = BitmapFactory.decodeStream(stream, null, opts);
-                if (bitmap == null) throw new IOException();
-                preview.setImageBitmap(bitmap);
-                preview.setVisibility(View.VISIBLE);
-            }
-        } catch (IOException | SecurityException error) {
-            coverButton.setText("Cover unavailable · Relink");
+        Bitmap bitmap = GalleryAccess.preview(getContentResolver(), uri);
+        if (bitmap == null) coverButton.setText("Cover unavailable - Relink");
+        else {
+            preview.setImageBitmap(bitmap);
+            preview.setVisibility(View.VISIBLE);
         }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (id != null) showCover();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
