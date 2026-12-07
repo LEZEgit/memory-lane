@@ -1,0 +1,263 @@
+package app.memorylane;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.widget.*;
+import org.json.JSONArray;
+import org.json.JSONException;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.LocalDate;
+import java.time.Year;
+import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.UUID;
+
+public final class CollectionActivity extends Activity {
+    private static final String[] PRECISIONS = {"Unknown", "Exact", "Approximate"};
+    private CollectionStore store;
+    private LinearLayout page, dateList;
+    private EditText title, story;
+    private Button coverButton;
+    private ImageView preview;
+    private String id, cover;
+    private boolean existing;
+    private final ArrayList<DateRow> rows = new ArrayList<>();
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        store = new CollectionStore(this);
+        if (state != null && state.containsKey("id")) {
+            editor(state.getString("id"), state.getBoolean("existing"), state.getString("title"),
+                    state.getString("story"), state.getString("cover"), state.getString("dates"));
+        } else browse();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        if (id == null) return;
+        state.putString("id", id);
+        state.putBoolean("existing", existing);
+        state.putString("title", value(title));
+        state.putString("story", value(story));
+        state.putString("cover", cover);
+        state.putString("dates", dates(false).toString());
+    }
+
+    private void screen(String heading) {
+        setTitle(heading);
+        ScrollView scroll = new ScrollView(this);
+        page = column();
+        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+        page.setPadding(pad, pad, pad, pad);
+        page.setFocusableInTouchMode(true);
+        scroll.addView(page);
+        setContentView(scroll);
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private Button button(LinearLayout parent, String caption, Runnable action) {
+        Button button = new Button(this);
+        button.setText(caption);
+        button.setAllCaps(false);
+        button.setOnClickListener(v -> action.run());
+        parent.addView(button);
+        return button;
+    }
+
+    private EditText field(LinearLayout parent, String caption, String initial) {
+        TextView label = new TextView(this);
+        label.setText(caption);
+        parent.addView(label);
+        EditText input = new EditText(this);
+        input.setId(View.generateViewId());
+        label.setLabelFor(input.getId());
+        input.setSingleLine(true);
+        input.setText(initial);
+        parent.addView(input);
+        return input;
+    }
+
+    private static String value(EditText input) {
+        return input.getText().toString().trim();
+    }
+
+    private void browse() {
+        id = null;
+        rows.clear();
+        screen("My collection");
+        button(page, "Add an item", () -> editor(UUID.randomUUID().toString(), false, "", "", "", "[[\"\",0,\"\"]]"));
+        try (Cursor items = store.browse()) {
+            while (items.moveToNext()) {
+                String key = items.getString(0);
+                String name = items.getString(1);
+                button(page, name.isEmpty() ? "Photo entry" : name, () -> open(key));
+            }
+        }
+    }
+
+    private void open(String key) {
+        try (Cursor item = store.open(key)) {
+            if (item.moveToFirst()) editor(key, true, item.getString(0), item.getString(1),
+                    item.getString(2), item.getString(3));
+        }
+    }
+
+    private void editor(String key, boolean saved, String name, String text, String uri, String dateData) {
+        id = key;
+        existing = saved;
+        cover = uri;
+        rows.clear();
+        screen(saved ? "Edit item" : "Add an item");
+        title = field(page, "Title", name);
+        preview = new ImageView(this);
+        preview.setAdjustViewBounds(true);
+        preview.setMaxHeight(Math.round(220 * getResources().getDisplayMetrics().density));
+        preview.setContentDescription("Item cover");
+        page.addView(preview);
+        coverButton = button(page, "Choose cover", () -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(pick, 1);
+        });
+        showCover();
+        story = field(page, "Story (optional)", text);
+        story.setSingleLine(false);
+        story.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        dateList = column();
+        page.addView(dateList);
+        try {
+            JSONArray list = new JSONArray(dateData);
+            for (int i = 0; i < list.length(); i++) {
+                JSONArray row = list.getJSONArray(i);
+                addDate(row.getString(0), row.getInt(1), row.getString(2));
+            }
+        } catch (JSONException error) { throw new IllegalStateException(error); }
+        if (saved) button(page, "Add another date", () -> addDate("", 0, ""));
+        button(page, "Save item", this::save);
+        button(page, "Cancel", this::browse);
+    }
+
+    private void showCover() {
+        preview.setImageDrawable(null);
+        preview.setVisibility(View.GONE);
+        coverButton.setText(cover.isEmpty() ? "Choose cover" : "Change cover");
+        if (cover.isEmpty()) return;
+        Uri uri = Uri.parse(cover);
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inJustDecodeBounds = true;
+        try {
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                BitmapFactory.decodeStream(stream, null, opts);
+            }
+            opts.inSampleSize = 1;
+            while (Math.max(opts.outWidth, opts.outHeight) / opts.inSampleSize > 1024) opts.inSampleSize *= 2;
+            opts.inJustDecodeBounds = false;
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                android.graphics.Bitmap bitmap = BitmapFactory.decodeStream(stream, null, opts);
+                if (bitmap == null) throw new IOException();
+                preview.setImageBitmap(bitmap);
+                preview.setVisibility(View.VISIBLE);
+            }
+        } catch (IOException | SecurityException error) {
+            coverButton.setText("Cover unavailable · Relink");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != 1 || result != RESULT_OK || data == null || data.getData() == null || id == null) return;
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            cover = uri.toString();
+            showCover();
+        } catch (SecurityException error) {
+            Toast.makeText(this, "Could not keep access to this image. Choose another.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static class DateRow {
+        EditText label, day;
+        Spinner precision;
+    }
+
+    private void addDate(String label, int precision, String day) {
+        LinearLayout group = column();
+        dateList.addView(group);
+        DateRow row = new DateRow();
+        rows.add(row);
+        row.label = field(group, "Date label (optional)", label);
+        row.precision = new Spinner(this);
+        row.precision.setContentDescription("Date precision");
+        row.precision.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, PRECISIONS));
+        group.addView(row.precision);
+        row.precision.setSelection(precision);
+        row.day = field(group, "Date", day);
+        row.precision.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            public void onNothingSelected(AdapterView<?> parent) {}
+            public void onItemSelected(AdapterView<?> parent, View v, int pos, long key) {
+                row.day.setEnabled(pos != 0);
+                row.day.setHint(pos == 0 ? "Unknown" : pos == 1 ? "YYYY-MM-DD" : "YYYY, YYYY-MM or YYYY-MM-DD");
+            }
+        });
+        if (existing) button(group, "Remove date", () -> { rows.remove(row); dateList.removeView(group); });
+    }
+
+    private JSONArray dates(boolean validate) {
+        JSONArray list = new JSONArray();
+        for (DateRow row : rows) {
+            int precision = row.precision.getSelectedItemPosition();
+            String day = value(row.day);
+            if (validate && precision != 0) {
+                try {
+                    if (precision == 2 && day.matches("[0-9]{4}")) Year.parse(day);
+                    else if (precision == 2 && day.length() == 7) YearMonth.parse(day);
+                    else LocalDate.parse(day);
+                } catch (DateTimeParseException error) {
+                    row.day.setError("Enter a valid date in the format shown");
+                    row.day.requestFocus();
+                    return null;
+                }
+            }
+            if (validate && precision == 0 && value(row.label).isEmpty()) continue;
+            list.put(new JSONArray().put(value(row.label)).put(precision).put(validate && precision == 0 ? "" : day));
+        }
+        return list;
+    }
+
+    private void save() {
+        if (value(title).isEmpty() && cover.isEmpty()) {
+            title.setError("Add a title or choose a cover");
+            title.requestFocus();
+            return;
+        }
+        JSONArray list = dates(true);
+        if (list == null) return;
+        store.save(id, existing, value(title), value(story), cover, list.toString());
+        browse();
+    }
+
+    @Override public void onBackPressed() {
+        if (id != null) browse();
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        store.close();
+        super.onDestroy();
+    }
+}
