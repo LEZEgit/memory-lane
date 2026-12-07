@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.BitmapFactory;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -15,10 +16,14 @@ import org.json.JSONException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.Year;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.Locale;
 import java.util.UUID;
 
 public final class CollectionActivity extends Activity {
@@ -185,8 +190,35 @@ public final class CollectionActivity extends Activity {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             cover = uri.toString();
             showCover();
+            suggestCoverDate(uri);
         } catch (SecurityException error) {
             Toast.makeText(this, "Could not keep access to this image. Choose another.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void suggestCoverDate(Uri uri) {
+        if (rows.size() > 1) return;
+        if (!rows.isEmpty()) {
+            DateRow first = rows.get(0);
+            if (first.precision.getSelectedItemPosition() != 0
+                    || !value(first.label).isEmpty() || !value(first.day).isEmpty()) return;
+        }
+        try (InputStream stream = getContentResolver().openInputStream(uri)) {
+            if (stream == null) return;
+            String captured = new ExifInterface(stream).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL);
+            if (captured == null) return;
+            DateTimeFormatter format = DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss", Locale.ROOT)
+                    .withResolverStyle(ResolverStyle.STRICT);
+            LocalDate date = LocalDateTime.parse(captured.trim(), format).toLocalDate();
+            if (date.getYear() < 1) return;
+            if (rows.isEmpty()) addDate("", 1, date.toString());
+            else {
+                DateRow first = rows.get(0);
+                first.precision.setSelection(1);
+                first.day.setText(date.toString());
+            }
+        } catch (IOException | SecurityException | DateTimeParseException ignored) {
+            // A cover can be used even when its capture date is unavailable.
         }
     }
 
