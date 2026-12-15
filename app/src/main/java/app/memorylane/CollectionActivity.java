@@ -65,7 +65,10 @@ public final class CollectionActivity extends Activity {
         page.setPadding(pad, pad, pad, pad);
         page.setFocusableInTouchMode(true);
         scroll.addView(page);
-        setContentView(scroll);
+        LinearLayout root = column();
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (id == null) button(root, "Talk", () -> talk(""));
+        setContentView(root);
     }
 
     private LinearLayout column() {
@@ -100,7 +103,58 @@ public final class CollectionActivity extends Activity {
         return input.getText().toString().trim();
     }
 
+    private boolean chatting;
+
+    private TextView note(LinearLayout parent, String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(17);
+        view.setPadding(8, 16, 8, 16);
+        parent.addView(view);
+        return view;
+    }
+
+    private boolean connected() {
+        android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
+        return manager.getActiveNetwork() != null;
+    }
+
+    private void talk(String excerpt) {
+        chatting = true;
+        id = null;
+        screen("Talk");
+        TalkSession session = new TalkSession(TalkSession.DEMO, excerpt);
+        button(page, "End chat", this::browse);
+        note(page, "Practice chat · scripted replies. Nothing is sent or saved automatically.");
+        if (!excerpt.isEmpty()) note(page, excerpt);
+        TextView welcome = note(page, "Want to talk about a memory or how today went?");
+        button(page, "Skip prompt", () -> welcome.setVisibility(View.GONE));
+        LinearLayout transcript = column();
+        page.addView(transcript);
+        EditText message = field(page, "Your message", "");
+        message.setSaveEnabled(false);
+        message.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        TextView status = note(page, connected() ? "" : "Talk needs a connection.");
+        Button send = button(page, "Send", () -> {});
+        send.setOnClickListener(v -> {
+            String text = value(message);
+            if (text.isEmpty()) return;
+            try {
+                String answer = session.send(text, connected());
+                note(transcript, "You · " + text);
+                note(transcript, answer);
+                message.setText("");
+                status.setText("");
+                send.setText("Send");
+            } catch (IOException unavailable) {
+                status.setText("Couldn’t send. Check your connection and try again.");
+                send.setText("Retry");
+            }
+        });
+    }
+
     private void browse() {
+        chatting = false;
         id = null;
         rows.clear();
         screen("My collection");
@@ -275,7 +329,7 @@ public final class CollectionActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (id != null) browse();
+        if (id != null || chatting) browse();
         else super.onBackPressed();
     }
 
