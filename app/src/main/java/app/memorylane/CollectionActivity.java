@@ -29,7 +29,9 @@ import java.util.UUID;
 public final class CollectionActivity extends Activity {
     private static final String[] PRECISIONS = {"Unknown", "Exact", "Approximate"};
     private CollectionStore store;
-    private LinearLayout page, dateList;
+    LinearLayout page, dateList;
+    private GalleryScreen gallery;
+    private boolean reviewing;
     private EditText title, story;
     private Button coverButton;
     private ImageView preview;
@@ -40,6 +42,7 @@ public final class CollectionActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = new CollectionStore(this);
+        gallery = new GalleryScreen(this, store);
         if (state != null && state.containsKey("id")) {
             editor(state.getString("id"), state.getBoolean("existing"), state.getString("title"),
                     state.getString("story"), state.getString("cover"), state.getString("dates"));
@@ -59,7 +62,9 @@ public final class CollectionActivity extends Activity {
         state.putString("dates", dates(false).toString());
     }
 
-    private void screen(String heading) {
+    void screen(String heading) {
+        gallery.stop();
+        reviewing = heading.equals("Find product photos");
         setTitle(heading);
         ScrollView scroll = new ScrollView(this);
         page = column();
@@ -79,7 +84,7 @@ public final class CollectionActivity extends Activity {
         return layout;
     }
 
-    private Button button(LinearLayout parent, String caption, Runnable action) {
+    Button button(LinearLayout parent, String caption, Runnable action) {
         Button button = new Button(this);
         button.setText(caption);
         button.setAllCaps(false);
@@ -107,7 +112,7 @@ public final class CollectionActivity extends Activity {
 
     private boolean chatting;
 
-    private TextView note(LinearLayout parent, String text) {
+    TextView note(LinearLayout parent, String text) {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextSize(17);
@@ -155,12 +160,13 @@ public final class CollectionActivity extends Activity {
         });
     }
 
-    private void browse() {
+    void browse() {
         chatting = false;
         id = null;
         rows.clear();
         screen("My collection");
         button(page, "Add an item", () -> editor(UUID.randomUUID().toString(), false, "", "", "", "[[\"\",0,\"\"]]"));
+        button(page, "Find product photos", gallery::start);
         try (Cursor items = store.browse()) {
             while (items.moveToNext()) {
                 String key = items.getString(0);
@@ -228,6 +234,11 @@ public final class CollectionActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (id != null) showCover();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 42 && reviewing) gallery.render(true);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -342,11 +353,12 @@ public final class CollectionActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (id != null || chatting) browse();
+        if (id != null || chatting || reviewing) browse();
         else super.onBackPressed();
     }
 
     @Override protected void onDestroy() {
+        gallery.close();
         store.close();
         super.onDestroy();
     }

@@ -11,3 +11,4 @@ android {
         versionName '1.0'
     }
 }
+dependencies { implementation 'org.tensorflow:tensorflow-lite-task-vision:0.4.4' }

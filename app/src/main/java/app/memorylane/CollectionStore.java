@@ -21,6 +21,13 @@ final class CollectionStore extends SQLiteOpenHelper {
         throw new IllegalStateException("Unsupported collection schema " + from);
     }
 
+    boolean hasCover(String uri) {
+        try (Cursor match = getReadableDatabase().rawQuery("SELECT 1 FROM items WHERE cover=? LIMIT 1",
+                new String[]{uri})) {
+            return match.moveToFirst();
+        }
+    }
+
     Cursor browse() {
         return getReadableDatabase().rawQuery("SELECT id,title FROM items ORDER BY rowid DESC", null);
     }
