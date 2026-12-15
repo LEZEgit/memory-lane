@@ -32,7 +32,7 @@ public class MvpTest {
 
     private void tap(String label) { onView(withText(label)).perform(scrollTo(), click()); }
     private void select(String label) { onView(withText(label)).perform(click()); }
-    private void action(String label) { tap("⋮  Item actions"); select(label); }
+    private void action(String label) { onView(withContentDescription("Item actions")).perform(click()); select(label); }
 
     @Test public void sessions() throws Exception {
         List<String> inputs = new ArrayList<>();
@@ -74,7 +74,7 @@ public class MvpTest {
             tap("Add this to chat");
             onView(withText("Camera\nA trip")).check(matches(isDisplayed()));
             onView(isAssignableFrom(EditText.class)).perform(replaceText("A sunny day."));
-            tap("Send");
+            select("Send");
             tap("Remember a sentence");
             select("Cancel");
             assertEquals("A trip", story());
@@ -111,7 +111,7 @@ public class MvpTest {
             store.save(key, false, "", "Keep me", uri.toString(), "[]");
             try (ActivityScenario<CollectionActivity> screen = ActivityScenario.launch(CollectionActivity.class)) {
                 screen.onActivity(a -> a.open(key));
-                tap("Save item");
+                select("Save item");
                 screen.onActivity(a -> a.open(key));
                 tap("Revisit that day");
                 select("Cancel");
@@ -129,16 +129,16 @@ public class MvpTest {
         String title = "Subscription " + key;
         try (ActivityScenario<CollectionActivity> screen = ActivityScenario.launch(CollectionActivity.class)) {
             tap("Add an item");
-            onView(allOf(isAssignableFrom(EditText.class), withParentIndex(1), hasSibling(withText("Save item")))).perform(replaceText(title));
-            tap("Save item");
+            onView(allOf(isAssignableFrom(EditText.class), withParentIndex(1), hasSibling(withText("Story (optional)")))).perform(replaceText(title));
+            select("Save item");
             tap(title);
             screen.recreate();
             onView(allOf(withText(title), isAssignableFrom(EditText.class))).check(matches(isDisplayed()));
             action("Hide from home");
-            tap("Cancel");
-            tap("Home");
+            select("Cancel");
+            select("Home");
             onView(withText(title)).check(doesNotExist());
-            tap("Browse collection");
+            select("Collection");
             tap(title);
             action("Show on home");
         }

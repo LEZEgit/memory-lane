@@ -56,7 +56,7 @@ final class CollectionStore extends SQLiteOpenHelper {
     }
 
     Cursor browse() {
-        return getReadableDatabase().rawQuery("SELECT id,title FROM items ORDER BY rowid DESC", null);
+        return getReadableDatabase().rawQuery("SELECT id,title,cover,substr(story,1,120) FROM items ORDER BY rowid DESC", null);
     }
 
     Cursor open(String id) {

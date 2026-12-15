@@ -26,10 +26,10 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.UUID;
 
-public final class CollectionActivity extends Activity {
+public final class CollectionActivity extends LaneUi {
     private static final String[] PRECISIONS = {"Unknown", "Exact", "Approximate"};
     private CollectionStore store;
-    LinearLayout page, dateList;
+    LinearLayout dateList;
     private GalleryScreen gallery;
     boolean reviewing;
     private EditText title, story;
@@ -65,6 +65,8 @@ public final class CollectionActivity extends Activity {
 
     void screen(String heading) {
         gallery.stop();
+        collectionVersion++;
+        inCollection = false;
         reviewing = false;
         if (id == null) {
             rows.clear();
@@ -78,44 +80,9 @@ public final class CollectionActivity extends Activity {
         atHome = false;
         chatting = false;
         setTitle(heading);
-        ScrollView scroll = new ScrollView(this);
-        page = column();
-        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
-        page.setPadding(pad, pad, pad, pad);
-        page.setFocusableInTouchMode(true);
-        scroll.addView(page);
-        LinearLayout root = column();
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (id == null) button(root, "Talk", () -> talk("", null));
-        setContentView(root);
-    }
-
-    private LinearLayout column() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        return layout;
-    }
-
-    Button button(LinearLayout parent, String caption, Runnable action) {
-        Button button = new Button(this);
-        button.setText(caption);
-        button.setAllCaps(false);
-        button.setOnClickListener(v -> action.run());
-        parent.addView(button);
-        return button;
-    }
-
-    private EditText field(LinearLayout parent, String caption, String initial) {
-        TextView label = new TextView(this);
-        label.setText(caption);
-        parent.addView(label);
-        EditText input = new EditText(this);
-        input.setId(View.generateViewId());
-        label.setLabelFor(input.getId());
-        input.setSingleLine(true);
-        input.setText(initial);
-        parent.addView(input);
-        return input;
+        layout(heading);
+        if (id == null) navigation(heading.equals("Memory Lane") ? 0 : heading.equals("Talk") ? 2 : 1,
+                this::home, this::browse, () -> talk("", null));
     }
 
     private static String value(EditText input) {
@@ -136,33 +103,41 @@ public final class CollectionActivity extends Activity {
         atHome = true;
         HomeSelection selection = new HomeSelection(store, preferences(), new java.util.Random());
         if (selection.cards.isEmpty()) {
-            note(page, "What’s one thing that brings back a memory?").setTextSize(26);
+            LinearLayout welcome = column();
+            panel(page, welcome);
+            valley(welcome);
+            section(welcome, "Your memory lane");
+            label(welcome, "What takes you back?", 28, INK, BOOK);
+            note(welcome, "Start with something you bought. A photo or a few words are enough.");
+            addButton(welcome);
         }
         for (String key : selection.cards) {
             try (Cursor item = store.open(key)) {
                 if (!item.moveToFirst()) continue;
-                if (selection.cards.indexOf(key) > 0) note(page, "You also bought these").setTextSize(21);
+                section(page, selection.cards.indexOf(key) > 0 ? "You also bought these" : "A memory for today");
                 String name = item.getString(0), text = item.getString(1), uri = item.getString(2);
                 String dates = item.getString(3);
                 LinearLayout card = column();
-                card.setBackgroundColor(0xfffff7e9);
-                card.setPadding(24, 20, 24, 20);
-                page.addView(card);
+                panel(page, card);
                 if (!uri.isEmpty()) {
                     ImageView image = new ImageView(this);
-                    image.setMaxHeight(Math.round(210 * getResources().getDisplayMetrics().density));
-                    image.setAdjustViewBounds(true);
+                    rounded(image);
+                    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
                     image.setTag(uri);
                     image.setContentDescription("Memory cover");
                     homeCovers.add(image);
                     refreshImage(image);
                     image.setOnClickListener(v -> open(key));
                     actionsOnHold(image, key);
-                    card.addView(image);
+                    card.addView(image, -1, dp(216));
                 }
-                TextView heading = note(card, name.isEmpty() ? "Photo entry" : name);
-                heading.setTextSize(25);
-                heading.setTextColor(0xff204d46);
+                else {
+                    ImageView art = valley(card);
+                    art.setOnClickListener(v -> open(key));
+                    actionsOnHold(art, key);
+                }
+                TextView heading = label(card, name.isEmpty() ? "Photo entry" : name, 26, INK, BOOK);
+                gap(heading, 14, 0);
                 heading.setOnClickListener(v -> open(key));
                 actionsOnHold(heading, key);
                 if (!text.isEmpty()) {
@@ -170,8 +145,12 @@ public final class CollectionActivity extends Activity {
                     excerpt.setMaxLines(3);
                     excerpt.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 }
-                button(card, "Open item", () -> open(key));
-                button(card, "Revisit that day", () -> gallery.revisit(key, dates));
+                LinearLayout links = row(card);
+                Button open = button(links, "Open item", () -> open(key));
+                flex(open);
+                links.addView(new View(this), dp(8), 1);
+                Button revisit = primary(button(links, "Revisit that day", () -> gallery.revisit(key, dates)));
+                flex(revisit);
                 card.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
                     public boolean onPreDraw() {
                         if (card.getLocalVisibleRect(new android.graphics.Rect())) {
@@ -183,9 +162,10 @@ public final class CollectionActivity extends Activity {
                 });
             }
         }
-        addButton();
-        button(page, "Browse collection", this::browse);
-        button(page, "Find product photos", gallery::start);
+        if (!selection.cards.isEmpty()) addButton(page);
+        section(page, "Explore");
+        actionRow(page, "Find product photos", R.drawable.ic_photo, gallery::start);
+        actionRow(page, "Outstanding loans", R.drawable.ic_loan, this::loans);
     }
 
     private void refreshImage(ImageView image) {
@@ -207,7 +187,7 @@ public final class CollectionActivity extends Activity {
         id = null;
         screen("Outstanding loans");
         listingLoans = true;
-        button(page, "My collection", this::browse);
+        section(page, "On loan");
         try (Cursor loans = store.loans()) {
             if (loans.getCount() == 0) note(page, "No outstanding loans");
             while (loans.moveToNext()) {
@@ -302,16 +282,14 @@ public final class CollectionActivity extends Activity {
                         prefs.edit().putInt("rating:" + key, rating == next ? 0 : next).apply();
                     }
                     if (atHome) home();
+                    else if (inCollection) browse();
                     else Toast.makeText(this, "Preference saved", Toast.LENGTH_SHORT).show();
                 }).show();
     }
 
     TextView note(LinearLayout parent, String text) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextSize(17);
-        view.setPadding(8, 16, 8, 16);
-        parent.addView(view);
+        TextView view = label(parent, text, 16, MUTED, android.graphics.Typeface.DEFAULT);
+        gap(view, 6, 8);
         return view;
     }
 
@@ -380,60 +358,141 @@ public final class CollectionActivity extends Activity {
                         (dialog, i) -> chooseDestination(key, sentences.get(i))).show();
     }
 
+    private void bubble(LinearLayout parent, String text, boolean mine) {
+        TextView message = label(parent, text, 16, mine ? WHITE : INK, android.graphics.Typeface.DEFAULT);
+        message.setBackground(shape(mine ? GREEN : SOFT, 18, 0));
+        message.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.gravity = mine ? android.view.Gravity.END : android.view.Gravity.START;
+        lp.setMargins(mine ? dp(30) : 0, dp(10), mine ? 0 : dp(30), dp(4));
+        message.setLayoutParams(lp);
+    }
+
     private void talk(String excerpt, String key) {
         id = null;
         screen("Talk");
         chatting = true;
         TalkSession session = new TalkSession(TalkSession.DEMO, excerpt);
-        button(page, "End chat", this::browse);
-        note(page, "Practice chat · scripted replies. Nothing is sent or saved automatically.");
+        Button end = quiet(button(header, "End chat", this::browse));
+        end.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        section(page, "Practice chat");
+        note(page, "Scripted replies. Nothing is sent or saved automatically.").setTextSize(14);
         if (!excerpt.isEmpty()) note(page, excerpt);
-        TextView welcome = note(page, "Want to talk about a memory or how today went?");
-        button(page, "Skip prompt", () -> welcome.setVisibility(View.GONE));
+        LinearLayout welcome = column();
+        panel(page, welcome);
+        label(welcome, "Want to talk about a memory or how today went?", 23, INK, BOOK);
+        quiet(button(welcome, "Skip prompt", () -> welcome.setVisibility(View.GONE)));
         LinearLayout transcript = column();
         page.addView(transcript);
-        EditText message = field(page, "Your message", "");
+        LinearLayout composer = column();
+        root.addView(composer, root.getChildCount() - 1);
+        composer.setPadding(dp(18), 0, dp(18), dp(4));
+        EditText message = field(composer, "Your message", "");
+        message.setHint("Write a thought…");
         message.setSaveEnabled(false);
         message.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        TextView status = note(page, connected() ? "" : "Talk needs a connection.");
-        Button send = button(page, "Send", () -> {});
+        TextView status = note(composer, connected() ? "" : "Talk needs a connection.");
+        if (status.length() == 0) status.setVisibility(View.GONE);
+        Button send = primary(button(composer, "Send", () -> {}));
         send.setOnClickListener(v -> {
             String text = value(message);
             if (text.isEmpty()) return;
             try {
                 String answer = session.send(text, connected());
-                note(transcript, "You · " + text);
-                button(transcript, "Remember a sentence", () -> chooseSentence(key, text));
-                note(transcript, answer);
+                bubble(transcript, "You · " + text, true);
+                quiet(button(transcript, "Remember a sentence", () -> chooseSentence(key, text)));
+                bubble(transcript, answer, false);
+                status.setVisibility(View.GONE);
+                scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
                 message.setText("");
                 status.setText("");
                 send.setText("Send");
             } catch (IOException unavailable) {
+                status.setVisibility(View.VISIBLE);
                 status.setText("Couldn’t send. Check your connection and try again.");
                 send.setText("Retry");
             }
         });
     }
 
-    private void addButton() {
-        button(page, "Add an item", () -> editor(UUID.randomUUID().toString(), false, "", "", "", "[[\"\",0,\"\"]]"));
-        }
+    private void addButton(LinearLayout parent) {
+        Button add = button(parent, "Add an item",
+                () -> editor(UUID.randomUUID().toString(), false, "", "", "", "[[\"\",0,\"\"]]"));
+        paintButton(add, GREEN, WHITE, R.drawable.ic_add);
+    }
 
     void browse() {
         id = null;
         rows.clear();
         screen("My collection");
-        button(page, "Home", this::home);
-        button(page, "Outstanding loans", this::loans);
-        addButton();
-        button(page, "Find product photos", gallery::start);
+        inCollection = true;
+        addButton(page);
         try (Cursor items = store.browse()) {
+            int count = items.getCount();
+            section(page, count == 1 ? "1 memory" : count + " memories");
+            if (count == 0) {
+                valley(page);
+                note(page, "Your saved items will appear here.");
+            } else note(page, "Hold an item for more actions.");
             while (items.moveToNext()) {
                 String key = items.getString(0);
                 String name = items.getString(1);
-                actionsOnHold(button(page, name.isEmpty() ? "Photo entry" : name, () -> open(key)), key);
+                collectionRow(key, name, items.getString(2), items.getString(3));
             }
         }
+        section(page, "Tools");
+        actionRow(page, "Outstanding loans", R.drawable.ic_loan, this::loans);
+        actionRow(page, "Find product photos", R.drawable.ic_photo, gallery::start);
+    }
+
+    private final java.util.concurrent.ExecutorService thumbnails =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile int collectionVersion;
+    private boolean inCollection;
+
+    private void collectionRow(String key, String name, String uri, String excerpt) {
+        LinearLayout entry = row(page);
+        entry.setPadding(dp(12), dp(12), dp(12), dp(12));
+        entry.setBackground(ripple(WHITE, 18, BORDER));
+        gap(entry, 4, 6);
+        entry.setOnClickListener(v -> open(key));
+        actionsOnHold(entry, key);
+        ImageView image = new ImageView(this);
+        rounded(image);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        entry.addView(image, dp(64), dp(64));
+        image.setImageResource(uri.isEmpty() ? R.drawable.valley : R.drawable.ic_photo);
+        if (!uri.isEmpty()) {
+            int version = collectionVersion;
+            thumbnails.execute(() -> {
+                if (version != collectionVersion) return;
+                Bitmap photo = GalleryAccess.preview(getContentResolver(), Uri.parse(uri), 192);
+                runOnUiThread(() -> {
+                    if (version == collectionVersion && photo != null) image.setImageBitmap(photo);
+                });
+            });
+        }
+        LinearLayout copy = column();
+        entry.addView(copy);
+        flex(copy);
+        copy.setPadding(dp(14), 0, dp(6), 0);
+        int rating = preferences().getInt("rating:" + key, 0);
+        boolean hidden = preferences().getBoolean("hidden:" + key, false);
+        if (hidden || rating != 0) {
+            label(copy, hidden ? "Hidden from home" : rating == 1 ? "Favorite" : "Shown less",
+                    12, GREEN, MEDIUM);
+        }
+        TextView heading = label(copy, name.isEmpty() ? "Photo entry" : name, 18, INK, MEDIUM);
+        heading.setMaxLines(2);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (!excerpt.isEmpty()) {
+            TextView detail = label(copy, excerpt, 14, MUTED, android.graphics.Typeface.DEFAULT);
+            detail.setMaxLines(2);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
+        ImageView arrow = new ImageView(this);
+        arrow.setImageResource(R.drawable.ic_forward);
+        entry.addView(arrow, dp(20), dp(20));
     }
 
     void open(String key) {
@@ -451,7 +510,11 @@ public final class CollectionActivity extends Activity {
         rows.clear();
         screen(saved ? "Edit item" : "Add an item");
         if (saved) {
-            button(page, "⋮  Item actions", () -> actions(key));
+            Button menu = quiet(button(header, "⋮", () -> actions(key)));
+            menu.setContentDescription("Item actions");
+            menu.setTextSize(25);
+            menu.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(52)));
+            menu.setPadding(0, 0, 0, 0);
             statusPanel = column();
             historyPanel = column();
             page.addView(statusPanel);
@@ -464,7 +527,9 @@ public final class CollectionActivity extends Activity {
             else Toast.makeText(this, "Save changes before revisiting", Toast.LENGTH_SHORT).show();
         });
         title = field(page, "Title", name);
+        title.setHint("What did you buy?");
         preview = new ImageView(this);
+        rounded(preview);
         preview.setAdjustViewBounds(true);
         preview.setMaxHeight(Math.round(220 * getResources().getDisplayMetrics().density));
         preview.setContentDescription("Item cover");
@@ -473,10 +538,15 @@ public final class CollectionActivity extends Activity {
         coverButton = button(page, "Choose cover", () -> {
             startActivityForResult(GalleryAccess.chooseOne(), 1);
         });
+        paintButton(coverButton, SOFT, GREEN, R.drawable.ic_photo);
         showCover();
         story = field(page, "Story (optional)", text);
         story.setSingleLine(false);
         story.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        story.setHint("What was happening in your life?");
+        story.setMinLines(3);
+        story.setGravity(android.view.Gravity.TOP);
+        section(page, "Dates");
         dateList = column();
         page.addView(dateList);
         try {
@@ -486,11 +556,17 @@ public final class CollectionActivity extends Activity {
                 addDate(row.getString(0), row.getInt(1), row.getString(2));
             }
         } catch (JSONException error) { throw new IllegalStateException(error); }
-        button(page, "Add another date", () -> addDate("", 0, ""));
-        button(page, "Save item", this::save);
-        button(page, "Cancel", this::browse);
+        Button another = button(page, "Add another date", () -> addDate("", 0, ""));
+        paintButton(another, SOFT, GREEN, R.drawable.ic_calendar);
+        LinearLayout footer = row(root);
+        footer.setPadding(dp(14), dp(6), dp(14), dp(6));
+        footer.setBackgroundColor(WHITE);
+        footer.setElevation(dp(5));
+        flex(quiet(button(footer, "Cancel", this::browse)));
+        flex(primary(button(footer, "Save item", this::save)));
         if (saved) {
             page.addView(historyPanel);
+            section(page, "Talk about this item");
             String excerpt = name.isEmpty() ? text : text.isEmpty() ? name : name + "\n" + text;
             note(page, excerpt.isEmpty() ? "No saved title or story. Chat starts without text."
                     : "Share only this saved text with practice chat");
@@ -592,16 +668,30 @@ public final class CollectionActivity extends Activity {
 
     private void addDate(String label, int precision, String day) {
         LinearLayout group = column();
-        dateList.addView(group);
+        panel(dateList, group);
         DateRow row = new DateRow();
         rows.add(row);
         row.label = field(group, "Date label (optional)", label);
+        row.label.setHint("e.g. Paycheck day");
         row.precision = new Spinner(this);
         row.precision.setContentDescription("Date precision");
         row.precision.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, PRECISIONS));
         group.addView(row.precision);
+        row.precision.setMinimumHeight(dp(48));
         row.precision.setSelection(precision);
         row.day = field(group, "Date", day);
+        TextView dayLabel = (TextView) group.getChildAt(group.indexOfChild(row.day) - 1);
+        Button chooseDay = button(group, "Pick a day", () -> {
+            LocalDate start;
+            try { start = LocalDate.parse(value(row.day)); }
+            catch (DateTimeParseException invalid) { start = LocalDate.now(); }
+            new android.app.DatePickerDialog(this, (picker, year, month, date) -> {
+                dateChosen = true;
+                row.precision.setSelection(1);
+                row.day.setText(LocalDate.of(year, month + 1, date).toString());
+            }, start.getYear(), start.getMonthValue() - 1, start.getDayOfMonth()).show();
+        });
+        paintButton(chooseDay, SOFT, GREEN, R.drawable.ic_calendar);
         row.precision.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onNothingSelected(AdapterView<?> parent) {}
             public void onItemSelected(AdapterView<?> parent, View v, int pos, long key) {
@@ -610,14 +700,16 @@ public final class CollectionActivity extends Activity {
                     row.day.setText("");
                 }
                 row.day.setEnabled(pos != 0);
+                dayLabel.setVisibility(pos == 0 ? View.GONE : View.VISIBLE);
+                row.day.setVisibility(pos == 0 ? View.GONE : View.VISIBLE);
                 row.day.setHint(pos == 0 ? "Unknown" : pos == 1 ? "YYYY-MM-DD" : "YYYY, YYYY-MM or YYYY-MM-DD");
             }
         });
-        button(group, "Remove date", () -> {
+        quiet(button(group, "Remove date", () -> {
             dateChosen = true;
             rows.remove(row);
             dateList.removeView(group);
-        });
+        }));
     }
 
     private JSONArray dates(boolean validate) {
@@ -662,6 +754,8 @@ public final class CollectionActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        collectionVersion++;
+        thumbnails.shutdownNow();
         gallery.close();
         store.close();
         super.onDestroy();

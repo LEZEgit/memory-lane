@@ -66,6 +66,10 @@ final class GalleryAccess {
     }
 
     static Bitmap preview(ContentResolver resolver, Uri uri) {
+        return preview(resolver, uri, 1024);
+    }
+
+    static Bitmap preview(ContentResolver resolver, Uri uri, int maxSide) {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         try {
@@ -73,7 +77,7 @@ final class GalleryAccess {
                 BitmapFactory.decodeStream(stream, null, options);
             }
             options.inSampleSize = 1;
-            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1024)
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > maxSide)
                 options.inSampleSize *= 2;
             options.inJustDecodeBounds = false;
             try (InputStream stream = resolver.openInputStream(uri)) {

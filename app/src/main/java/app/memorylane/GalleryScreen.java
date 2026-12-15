@@ -181,6 +181,7 @@ final class GalleryScreen {
                 if (image != null) host.runOnUiThread(() -> {
                     if (token != generation) return;
                     ImageView view = new ImageView(host);
+                    host.rounded(view);
                     view.setImageBitmap(image);
                     view.setAdjustViewBounds(true);
                     page.addView(view);
@@ -210,20 +211,21 @@ final class GalleryScreen {
     void card(LinearLayout page, Uri uri, Bitmap bitmap, LocalDate day) {
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.VERTICAL);
-        page.addView(card);
+        host.panel(page, card);
         ImageView photo = new ImageView(host);
         photo.setAdjustViewBounds(true);
+        host.rounded(photo);
         photo.setImageBitmap(bitmap);
         card.addView(photo);
         if (day != null) host.note(card, "Photo taken " + day + " · editable in collection");
-        host.button(card, "Add", () -> {
+        host.primary(host.button(card, "Add", () -> {
             if (card.getParent() == null || store.hasCover(uri.toString())) return;
             JSONArray dates = new JSONArray();
             if (day != null) dates.put(new JSONArray().put("").put(1).put(day.toString()));
             store.save(UUID.randomUUID().toString(), false, "", "", uri.toString(), dates.toString());
             page.removeView(card);
             Toast.makeText(host, "Added to collection", Toast.LENGTH_SHORT).show();
-        });
+        }));
         host.button(card, "Skip", () -> page.removeView(card));
     }
 }
