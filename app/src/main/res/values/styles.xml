@@ -1,0 +1,12 @@
+<resources>
+    <style name="Lane" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#225948</item>
+        <item name="android:colorPrimary">#225948</item>
+        <item name="android:windowBackground">#FAF8F2</item>
+        <item name="android:statusBarColor">#FAF8F2</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#183E36</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+</resources>
