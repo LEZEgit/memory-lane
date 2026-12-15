@@ -43,6 +43,7 @@ public final class CollectionActivity extends Activity {
         if (state != null && state.containsKey("id")) {
             editor(state.getString("id"), state.getBoolean("existing"), state.getString("title"),
                     state.getString("story"), state.getString("cover"), state.getString("dates"));
+            dateChosen = state.getBoolean("dateChosen");
         } else browse();
     }
 
@@ -51,6 +52,7 @@ public final class CollectionActivity extends Activity {
         if (id == null) return;
         state.putString("id", id);
         state.putBoolean("existing", existing);
+        state.putBoolean("dateChosen", dateChosen);
         state.putString("title", value(title));
         state.putString("story", value(story));
         state.putString("cover", cover);
@@ -177,6 +179,7 @@ public final class CollectionActivity extends Activity {
 
     private void editor(String key, boolean saved, String name, String text, String uri, String dateData) {
         id = key;
+        dateChosen = false;
         existing = saved;
         cover = uri;
         rows.clear();
@@ -203,7 +206,7 @@ public final class CollectionActivity extends Activity {
                 addDate(row.getString(0), row.getInt(1), row.getString(2));
             }
         } catch (JSONException error) { throw new IllegalStateException(error); }
-        if (saved) button(page, "Add another date", () -> addDate("", 0, ""));
+        button(page, "Add another date", () -> addDate("", 0, ""));
         button(page, "Save item", this::save);
         button(page, "Cancel", this::browse);
     }
@@ -235,11 +238,13 @@ public final class CollectionActivity extends Activity {
             getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             cover = uri.toString();
             showCover();
-            suggestCoverDate(uri);
+            if (!existing && !dateChosen) suggestCoverDate(uri);
         } catch (SecurityException error) {
             Toast.makeText(this, "Could not keep access to this image. Choose another.", Toast.LENGTH_LONG).show();
         }
     }
+
+    private boolean dateChosen;
 
     private void suggestCoverDate(Uri uri) {
         if (rows.size() > 1) return;
@@ -262,7 +267,7 @@ public final class CollectionActivity extends Activity {
                 first.precision.setSelection(1);
                 first.day.setText(date.toString());
             }
-        } catch (IOException | SecurityException | DateTimeParseException ignored) {
+        } catch (IOException | RuntimeException ignored) {
             // A cover can be used even when its capture date is unavailable.
         }
     }
@@ -287,11 +292,19 @@ public final class CollectionActivity extends Activity {
         row.precision.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onNothingSelected(AdapterView<?> parent) {}
             public void onItemSelected(AdapterView<?> parent, View v, int pos, long key) {
+                if (pos == 0 && !value(row.day).isEmpty()) {
+                    dateChosen = true;
+                    row.day.setText("");
+                }
                 row.day.setEnabled(pos != 0);
                 row.day.setHint(pos == 0 ? "Unknown" : pos == 1 ? "YYYY-MM-DD" : "YYYY, YYYY-MM or YYYY-MM-DD");
             }
         });
-        if (existing) button(group, "Remove date", () -> { rows.remove(row); dateList.removeView(group); });
+        button(group, "Remove date", () -> {
+            dateChosen = true;
+            rows.remove(row);
+            dateList.removeView(group);
+        });
     }
 
     private JSONArray dates(boolean validate) {
