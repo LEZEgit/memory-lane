@@ -47,7 +47,8 @@ public final class CollectionActivity extends Activity {
             editor(state.getString("id"), state.getBoolean("existing"), state.getString("title"),
                     state.getString("story"), state.getString("cover"), state.getString("dates"));
             dateChosen = state.getBoolean("dateChosen");
-        } else home();
+        } else if (getIntent().getBooleanExtra("loans", false)) loans();
+        else home();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -65,6 +66,7 @@ public final class CollectionActivity extends Activity {
     void screen(String heading) {
         gallery.stop();
         reviewing = false;
+        listingLoans = false;
         homeCovers.clear();
         atHome = false;
         chatting = false;
@@ -191,15 +193,101 @@ public final class CollectionActivity extends Activity {
         view.setOnLongClickListener(v -> { actions(key); return true; });
     }
 
+    private LinearLayout statusPanel, historyPanel;
+    private boolean listingLoans;
+
+    private void loans() {
+        id = null;
+        screen("Outstanding loans");
+        listingLoans = true;
+        button(page, "My collection", this::browse);
+        try (Cursor loans = store.loans()) {
+            if (loans.getCount() == 0) note(page, "No outstanding loans");
+            while (loans.moveToNext()) {
+                String key = loans.getString(0);
+                String title = loans.getString(1);
+                button(page, (title.isEmpty() ? "Photo entry" : title) + " · " + loans.getString(2)
+                        + (loans.isNull(3) ? "" : " · " + loans.getString(3)), () -> open(key));
+                button(page, "Mark returned", () -> record(key, "Returned", "", null));
+            }
+        }
+    }
+
+    private void showHistory(String key) {
+        statusPanel.removeAllViews();
+        historyPanel.removeAllViews();
+        try (Cursor events = store.history(key)) {
+            if (events.getCount() == 0) note(statusPanel, "With you");
+            else note(historyPanel, "History · newest first");
+            while (events.moveToNext()) {
+                String event = events.getString(0) + " " + events.getString(1);
+                if (events.isFirst()) {
+                    note(statusPanel, event + (events.isNull(3) ? "" : " · Reminder " + events.getString(3)));
+                    if ("Lent to".equals(events.getString(0)))
+                        button(statusPanel, "Mark returned", () -> record(key, "Returned", "", null));
+                }
+                note(historyPanel, events.getString(2) + " · " + event);
+            }
+        }
+    }
+
+    private void record(String key, String action, String person, String day) {
+        store.record(key, action, person, day);
+        LoanReminder.update(this, key, day);
+        if (day != null && android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 43);
+        if (listingLoans) loans();
+        else if (key.equals(id)) showHistory(key);
+        else Toast.makeText(this, action + " " + person, Toast.LENGTH_SHORT).show();
+    }
+
+    private void recipient(String key, boolean lend) {
+        LinearLayout form = column();
+        form.setPadding(36, 12, 36, 12);
+        EditText person = field(form, "Name", "");
+        EditText reminder = lend ? field(form, "Reminder (optional) · YYYY-MM-DD", "") : null;
+        String action = lend ? "Lent to" : "Gave away";
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this).setTitle(action)
+                .setView(form).setPositiveButton("Confirm", null).setNegativeButton("Cancel", null).show();
+        dialog.getButton(-1).setOnClickListener(v -> {
+            if (value(person).isEmpty()) { person.setError("Enter a name"); return; }
+            String day = reminder == null || value(reminder).isEmpty() ? null : value(reminder);
+            if (day != null) {
+                try {
+                    LocalDate date = LocalDate.parse(day);
+                    if (date.isBefore(LocalDate.now()) || day.length() != 10) {
+                        reminder.setError("Use today or a future date");
+                        return;
+                    }
+                } catch (DateTimeParseException invalid) {
+                    reminder.setError("Use YYYY-MM-DD");
+                    return;
+                }
+            }
+            record(key, action, value(person), day);
+            dialog.dismiss();
+        });
+    }
+
     private void actions(String key) {
         android.content.SharedPreferences prefs = preferences();
         int rating = prefs.getInt("rating:" + key, 0);
         boolean hidden = prefs.getBoolean("hidden:" + key, false);
+        boolean lent;
+        try (Cursor events = store.history(key)) {
+            lent = events.moveToFirst() && "Lent to".equals(events.getString(0));
+        }
         String[] options = {rating == 1 ? "Remove favorite" : "Favorite",
                 rating == -1 ? "Show normally" : "Show less",
-                hidden ? "Show on home" : "Hide from home"};
+                hidden ? "Show on home" : "Hide from home", lent ? "Mark returned" : "Lent to", "Gave away"};
         new android.app.AlertDialog.Builder(this).setTitle("Item actions")
                 .setItems(options, (dialog, index) -> {
+                    if (index >= 3) {
+                        if (index == 3 && lent) record(key, "Returned", "", null);
+                        else recipient(key, index == 3);
+                        return;
+                    }
                     if (index == 2) prefs.edit().putBoolean("hidden:" + key, !hidden).apply();
                     else {
                         int next = index == 0 ? 1 : -1;
@@ -267,6 +355,7 @@ public final class CollectionActivity extends Activity {
         rows.clear();
         screen("My collection");
         button(page, "Home", this::home);
+        button(page, "Outstanding loans", this::loans);
         addButton();
         button(page, "Find product photos", gallery::start);
         try (Cursor items = store.browse()) {
@@ -292,7 +381,13 @@ public final class CollectionActivity extends Activity {
         cover = uri;
         rows.clear();
         screen(saved ? "Edit item" : "Add an item");
-        if (saved) button(page, "⋮  Item actions", () -> actions(key));
+        if (saved) {
+            button(page, "⋮  Item actions", () -> actions(key));
+            statusPanel = column();
+            historyPanel = column();
+            page.addView(statusPanel);
+            showHistory(key);
+        }
         if (saved) button(page, "Revisit that day", () -> {
             JSONArray chosen = dates(true);
             if (chosen != null && chosen.toString().equals(dateData)
@@ -325,6 +420,7 @@ public final class CollectionActivity extends Activity {
         button(page, "Add another date", () -> addDate("", 0, ""));
         button(page, "Save item", this::save);
         button(page, "Cancel", this::browse);
+        if (saved) page.addView(historyPanel);
     }
 
     private void showCover() {
@@ -349,6 +445,8 @@ public final class CollectionActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 43 && (results.length == 0 || results[0] != 0))
+            Toast.makeText(this, "Notifications off. Check Outstanding loans for reminders.", Toast.LENGTH_LONG).show();
         if (code == 42 && reviewing) gallery.render(true);
     }
 
@@ -465,7 +563,7 @@ public final class CollectionActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (reviewing) gallery.done();
-        else if (id != null || chatting) browse();
+        else if (id != null || chatting || listingLoans) browse();
         else if (!atHome) home();
         else super.onBackPressed();
     }
