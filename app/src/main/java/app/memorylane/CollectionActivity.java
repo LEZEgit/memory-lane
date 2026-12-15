@@ -66,6 +66,13 @@ public final class CollectionActivity extends Activity {
     void screen(String heading) {
         gallery.stop();
         reviewing = false;
+        if (id == null) {
+            rows.clear();
+            title = story = null;
+            preview = null;
+            coverButton = null;
+            statusPanel = historyPanel = dateList = null;
+        }
         listingLoans = false;
         homeCovers.clear();
         atHome = false;
@@ -235,7 +242,8 @@ public final class CollectionActivity extends Activity {
         store.record(key, action, person, day);
         LoanReminder.update(this, key, day);
         if (day != null && android.os.Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0)
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 43);
         if (listingLoans) loans();
         else if (key.equals(id)) showHistory(key);
@@ -309,7 +317,13 @@ public final class CollectionActivity extends Activity {
 
     private boolean connected() {
         android.net.ConnectivityManager manager = getSystemService(android.net.ConnectivityManager.class);
-        return manager.getActiveNetwork() != null;
+        // The scripted build has no INTERNET permission, so its UID can have no default route.
+        for (android.net.Network network : manager.getAllNetworks()) {
+            android.net.NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            if (caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                return true;
+        }
+        return false;
     }
 
     private void confirmThought(String key, String sentence) {
@@ -504,15 +518,27 @@ public final class CollectionActivity extends Activity {
         }
     }
 
+    private boolean resumeGallery;
+
+    @Override protected void onStop() {
+        if (reviewing) {
+            resumeGallery = true;
+            gallery.stop();
+        }
+        super.onStop();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (resumeGallery && reviewing) gallery.render(true);
+        resumeGallery = false;
         if (id != null) showCover();
         for (ImageView image : homeCovers) refreshImage(image);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
-        if (code == 43 && (results.length == 0 || results[0] != 0))
+        if (code == 43 && (results.length == 0 || results[0] != android.content.pm.PackageManager.PERMISSION_GRANTED))
             Toast.makeText(this, "Notifications off. Check Outstanding loans for reminders.", Toast.LENGTH_LONG).show();
         if (code == 42 && reviewing) gallery.render(true);
     }

@@ -207,7 +207,7 @@ final class GalleryScreen {
         });
     }
 
-    private void card(LinearLayout page, Uri uri, Bitmap bitmap, LocalDate day) {
+    void card(LinearLayout page, Uri uri, Bitmap bitmap, LocalDate day) {
         LinearLayout card = new LinearLayout(host);
         card.setOrientation(LinearLayout.VERTICAL);
         page.addView(card);
