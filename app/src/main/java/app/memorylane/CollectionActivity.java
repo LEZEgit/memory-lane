@@ -31,11 +31,11 @@ public final class CollectionActivity extends Activity {
     private CollectionStore store;
     LinearLayout page, dateList;
     private GalleryScreen gallery;
-    private boolean reviewing;
+    boolean reviewing;
     private EditText title, story;
     private Button coverButton;
     private ImageView preview;
-    private String id, cover;
+    String id, cover;
     private boolean existing;
     private final ArrayList<DateRow> rows = new ArrayList<>();
 
@@ -64,7 +64,7 @@ public final class CollectionActivity extends Activity {
 
     void screen(String heading) {
         gallery.stop();
-        reviewing = heading.equals("Find product photos");
+        reviewing = false;
         setTitle(heading);
         ScrollView scroll = new ScrollView(this);
         page = column();
@@ -176,7 +176,7 @@ public final class CollectionActivity extends Activity {
         }
     }
 
-    private void open(String key) {
+    void open(String key) {
         try (Cursor item = store.open(key)) {
             if (item.moveToFirst()) editor(key, true, item.getString(0), item.getString(1),
                     item.getString(2), item.getString(3));
@@ -190,6 +190,12 @@ public final class CollectionActivity extends Activity {
         cover = uri;
         rows.clear();
         screen(saved ? "Edit item" : "Add an item");
+        if (saved) button(page, "Revisit that day", () -> {
+            JSONArray chosen = dates(true);
+            if (chosen != null && chosen.toString().equals(dateData)
+                    && value(title).equals(name) && value(story).equals(text) && cover.equals(uri)) gallery.revisit(key, dateData);
+            else Toast.makeText(this, "Save changes before revisiting", Toast.LENGTH_SHORT).show();
+        });
         title = field(page, "Title", name);
         preview = new ImageView(this);
         preview.setAdjustViewBounds(true);
@@ -353,7 +359,8 @@ public final class CollectionActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (id != null || chatting || reviewing) browse();
+        if (reviewing) gallery.done();
+        else if (id != null || chatting) browse();
         else super.onBackPressed();
     }
 
