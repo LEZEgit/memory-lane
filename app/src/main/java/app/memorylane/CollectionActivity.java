@@ -47,7 +47,7 @@ public final class CollectionActivity extends Activity {
             editor(state.getString("id"), state.getBoolean("existing"), state.getString("title"),
                     state.getString("story"), state.getString("cover"), state.getString("dates"));
             dateChosen = state.getBoolean("dateChosen");
-        } else browse();
+        } else home();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -65,6 +65,9 @@ public final class CollectionActivity extends Activity {
     void screen(String heading) {
         gallery.stop();
         reviewing = false;
+        homeCovers.clear();
+        atHome = false;
+        chatting = false;
         setTitle(heading);
         ScrollView scroll = new ScrollView(this);
         page = column();
@@ -110,7 +113,102 @@ public final class CollectionActivity extends Activity {
         return input.getText().toString().trim();
     }
 
-    private boolean chatting;
+    private boolean chatting, atHome;
+    private final ArrayList<ImageView> homeCovers = new ArrayList<>();
+
+    private android.content.SharedPreferences preferences() {
+        return getSharedPreferences("home", MODE_PRIVATE);
+    }
+
+    private void home() {
+        id = null;
+        rows.clear();
+        screen("Memory Lane");
+        atHome = true;
+        HomeSelection selection = new HomeSelection(store, preferences(), new java.util.Random());
+        if (selection.cards.isEmpty()) {
+            note(page, "What’s one thing that brings back a memory?").setTextSize(26);
+        }
+        for (String key : selection.cards) {
+            try (Cursor item = store.open(key)) {
+                if (!item.moveToFirst()) continue;
+                if (selection.cards.indexOf(key) > 0) note(page, "You also bought these").setTextSize(21);
+                String name = item.getString(0), text = item.getString(1), uri = item.getString(2);
+                String dates = item.getString(3);
+                LinearLayout card = column();
+                card.setBackgroundColor(0xfffff7e9);
+                card.setPadding(24, 20, 24, 20);
+                page.addView(card);
+                if (!uri.isEmpty()) {
+                    ImageView image = new ImageView(this);
+                    image.setMaxHeight(Math.round(210 * getResources().getDisplayMetrics().density));
+                    image.setAdjustViewBounds(true);
+                    image.setTag(uri);
+                    image.setContentDescription("Memory cover");
+                    homeCovers.add(image);
+                    refreshImage(image);
+                    image.setOnClickListener(v -> open(key));
+                    actionsOnHold(image, key);
+                    card.addView(image);
+                }
+                TextView heading = note(card, name.isEmpty() ? "Photo entry" : name);
+                heading.setTextSize(25);
+                heading.setTextColor(0xff204d46);
+                heading.setOnClickListener(v -> open(key));
+                actionsOnHold(heading, key);
+                if (!text.isEmpty()) {
+                    TextView excerpt = note(card, text);
+                    excerpt.setMaxLines(3);
+                    excerpt.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                }
+                button(card, "Open item", () -> open(key));
+                button(card, "Revisit that day", () -> gallery.revisit(key, dates));
+                card.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    public boolean onPreDraw() {
+                        if (card.getLocalVisibleRect(new android.graphics.Rect())) {
+                            selection.displayed(key);
+                            card.getViewTreeObserver().removeOnPreDrawListener(this);
+                        }
+                        return true;
+                    }
+                });
+            }
+        }
+        addButton();
+        button(page, "Browse collection", this::browse);
+        button(page, "Find product photos", gallery::start);
+    }
+
+    private void refreshImage(ImageView image) {
+        Bitmap photo = GalleryAccess.preview(getContentResolver(), Uri.parse((String) image.getTag()));
+        if (photo == null) {
+            image.setImageResource(android.R.drawable.ic_menu_gallery);
+            image.setContentDescription("Unavailable · open item to relink");
+        } else image.setImageBitmap(photo);
+    }
+
+    private void actionsOnHold(View view, String key) {
+        view.setOnLongClickListener(v -> { actions(key); return true; });
+    }
+
+    private void actions(String key) {
+        android.content.SharedPreferences prefs = preferences();
+        int rating = prefs.getInt("rating:" + key, 0);
+        boolean hidden = prefs.getBoolean("hidden:" + key, false);
+        String[] options = {rating == 1 ? "Remove favorite" : "Favorite",
+                rating == -1 ? "Show normally" : "Show less",
+                hidden ? "Show on home" : "Hide from home"};
+        new android.app.AlertDialog.Builder(this).setTitle("Item actions")
+                .setItems(options, (dialog, index) -> {
+                    if (index == 2) prefs.edit().putBoolean("hidden:" + key, !hidden).apply();
+                    else {
+                        int next = index == 0 ? 1 : -1;
+                        prefs.edit().putInt("rating:" + key, rating == next ? 0 : next).apply();
+                    }
+                    if (atHome) home();
+                    else Toast.makeText(this, "Preference saved", Toast.LENGTH_SHORT).show();
+                }).show();
+    }
 
     TextView note(LinearLayout parent, String text) {
         TextView view = new TextView(this);
@@ -127,9 +225,9 @@ public final class CollectionActivity extends Activity {
     }
 
     private void talk(String excerpt) {
-        chatting = true;
         id = null;
         screen("Talk");
+        chatting = true;
         TalkSession session = new TalkSession(TalkSession.DEMO, excerpt);
         button(page, "End chat", this::browse);
         note(page, "Practice chat · scripted replies. Nothing is sent or saved automatically.");
@@ -160,18 +258,22 @@ public final class CollectionActivity extends Activity {
         });
     }
 
+    private void addButton() {
+        button(page, "Add an item", () -> editor(UUID.randomUUID().toString(), false, "", "", "", "[[\"\",0,\"\"]]"));
+        }
+
     void browse() {
-        chatting = false;
         id = null;
         rows.clear();
         screen("My collection");
-        button(page, "Add an item", () -> editor(UUID.randomUUID().toString(), false, "", "", "", "[[\"\",0,\"\"]]"));
+        button(page, "Home", this::home);
+        addButton();
         button(page, "Find product photos", gallery::start);
         try (Cursor items = store.browse()) {
             while (items.moveToNext()) {
                 String key = items.getString(0);
                 String name = items.getString(1);
-                button(page, name.isEmpty() ? "Photo entry" : name, () -> open(key));
+                actionsOnHold(button(page, name.isEmpty() ? "Photo entry" : name, () -> open(key)), key);
             }
         }
     }
@@ -190,6 +292,7 @@ public final class CollectionActivity extends Activity {
         cover = uri;
         rows.clear();
         screen(saved ? "Edit item" : "Add an item");
+        if (saved) button(page, "⋮  Item actions", () -> actions(key));
         if (saved) button(page, "Revisit that day", () -> {
             JSONArray chosen = dates(true);
             if (chosen != null && chosen.toString().equals(dateData)
@@ -202,6 +305,7 @@ public final class CollectionActivity extends Activity {
         preview.setMaxHeight(Math.round(220 * getResources().getDisplayMetrics().density));
         preview.setContentDescription("Item cover");
         page.addView(preview);
+        if (saved) actionsOnHold(preview, key);
         coverButton = button(page, "Choose cover", () -> {
             startActivityForResult(GalleryAccess.chooseOne(), 1);
         });
@@ -240,6 +344,7 @@ public final class CollectionActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (id != null) showCover();
+        for (ImageView image : homeCovers) refreshImage(image);
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
@@ -361,6 +466,7 @@ public final class CollectionActivity extends Activity {
     @Override public void onBackPressed() {
         if (reviewing) gallery.done();
         else if (id != null || chatting) browse();
+        else if (!atHome) home();
         else super.onBackPressed();
     }
 
