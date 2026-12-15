@@ -79,7 +79,7 @@ public final class CollectionActivity extends Activity {
         scroll.addView(page);
         LinearLayout root = column();
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (id == null) button(root, "Talk", () -> talk(""));
+        if (id == null) button(root, "Talk", () -> talk("", null));
         setContentView(root);
     }
 
@@ -312,7 +312,61 @@ public final class CollectionActivity extends Activity {
         return manager.getActiveNetwork() != null;
     }
 
-    private void talk(String excerpt) {
+    private void confirmThought(String key, String sentence) {
+        try (Cursor entry = store.open(key)) {
+            if (!entry.moveToFirst()) return;
+            String name = entry.getString(0);
+            LinearLayout content = column();
+            if (name.isEmpty()) {
+                ImageView image = new ImageView(this);
+                image.setAdjustViewBounds(true);
+                image.setMaxHeight(300);
+                image.setImageBitmap(GalleryAccess.preview(getContentResolver(), Uri.parse(entry.getString(2))));
+                content.addView(image);
+                name = "Photo entry · " + key.substring(0, 8);
+            }
+            note(content, "Append to " + name + "?");
+            note(content, "“" + sentence + "”");
+            ScrollView scroll = new ScrollView(this);
+            scroll.addView(content);
+            new android.app.AlertDialog.Builder(this).setTitle("Remember this sentence?")
+                    .setView(scroll).setNegativeButton("Cancel", null)
+                    .setPositiveButton("Save sentence", (dialog, which) -> {
+                        store.appendThought(key, sentence);
+                        Toast.makeText(this, "Added to story", Toast.LENGTH_SHORT).show();
+                    }).show();
+        }
+    }
+
+    private void chooseDestination(String key, String sentence) {
+        if (key != null) { confirmThought(key, sentence); return; }
+        ArrayList<String> names = new ArrayList<>(), keys = new ArrayList<>();
+        try (Cursor items = store.browse()) {
+            while (items.moveToNext()) {
+                keys.add(items.getString(0));
+                names.add((items.getString(1).isEmpty() ? "Photo entry" : items.getString(1))
+                        + " · " + items.getString(0).substring(0, 8));
+            }
+        }
+        if (keys.isEmpty()) Toast.makeText(this, "Add an item first", Toast.LENGTH_SHORT).show();
+        else new android.app.AlertDialog.Builder(this).setTitle("Which item?")
+                .setItems(names.toArray(new String[0]), (dialog, i) -> confirmThought(keys.get(i), sentence)).show();
+    }
+
+    private void chooseSentence(String key, String text) {
+        java.text.BreakIterator iterator = java.text.BreakIterator.getSentenceInstance();
+        iterator.setText(text);
+        ArrayList<String> sentences = new ArrayList<>();
+        int start = iterator.first();
+        for (int end = iterator.next(); end != java.text.BreakIterator.DONE; start = end, end = iterator.next())
+            sentences.add(text.substring(start, end).trim());
+        if (sentences.size() == 1) chooseDestination(key, sentences.get(0));
+        else new android.app.AlertDialog.Builder(this).setTitle("Choose one sentence")
+                .setItems(sentences.toArray(new String[0]),
+                        (dialog, i) -> chooseDestination(key, sentences.get(i))).show();
+    }
+
+    private void talk(String excerpt, String key) {
         id = null;
         screen("Talk");
         chatting = true;
@@ -335,6 +389,7 @@ public final class CollectionActivity extends Activity {
             try {
                 String answer = session.send(text, connected());
                 note(transcript, "You · " + text);
+                button(transcript, "Remember a sentence", () -> chooseSentence(key, text));
                 note(transcript, answer);
                 message.setText("");
                 status.setText("");
@@ -420,7 +475,19 @@ public final class CollectionActivity extends Activity {
         button(page, "Add another date", () -> addDate("", 0, ""));
         button(page, "Save item", this::save);
         button(page, "Cancel", this::browse);
-        if (saved) page.addView(historyPanel);
+        if (saved) {
+            page.addView(historyPanel);
+            String excerpt = name.isEmpty() ? text : text.isEmpty() ? name : name + "\n" + text;
+            note(page, excerpt.isEmpty() ? "No saved title or story. Chat starts without text."
+                    : "Share only this saved text with practice chat");
+            if (!excerpt.isEmpty()) note(page, excerpt);
+            button(page, "Add this to chat", () -> {
+                JSONArray chosen = dates(true);
+                if (chosen != null && chosen.toString().equals(dateData) && value(title).equals(name)
+                        && value(story).equals(text) && cover.equals(uri)) talk(excerpt, key);
+                else Toast.makeText(this, "Save changes before sharing", Toast.LENGTH_SHORT).show();
+            });
+        }
     }
 
     private void showCover() {

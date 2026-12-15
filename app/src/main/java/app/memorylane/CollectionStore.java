@@ -63,6 +63,11 @@ final class CollectionStore extends SQLiteOpenHelper {
         return getReadableDatabase().rawQuery("SELECT title,story,cover,dates FROM items WHERE id=?", new String[]{id});
     }
 
+    void appendThought(String key, String sentence) {
+        getWritableDatabase().execSQL("UPDATE items SET story=CASE WHEN story='' THEN ? "
+                + "ELSE story || char(10) || ? END WHERE id=?", new Object[]{sentence, sentence, key});
+    }
+
     void save(String id, boolean existing, String title, String story, String cover, String dates) {
         ContentValues values = new ContentValues();
         values.put("id", id);
